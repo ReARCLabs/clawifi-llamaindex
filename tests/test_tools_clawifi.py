@@ -109,8 +109,7 @@ async def test_async_tools() -> None:
     assert docs[0].metadata["url"] == "https://example.com"
 
 
-def test_keyless_and_env_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert ClawifiToolSpec().client.config.api_key is None
+def test_env_and_explicit_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAWIFI_API_KEY", "env-key")
     assert ClawifiToolSpec().client.config.api_key == "env-key"
     assert ClawifiToolSpec(api_key="explicit").client.config.api_key == "explicit"

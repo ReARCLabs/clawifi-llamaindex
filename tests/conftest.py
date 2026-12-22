@@ -8,8 +8,6 @@ import socket
 import httpx
 import pytest
 
-from tests.fake_mcp import FETCH_PAYLOAD, SEARCH_PAYLOAD, FakeMcpServer
-
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -22,16 +20,29 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CLAWIFI_API_BASE", raising=False)
 
 
-class Router:
-    """Sends /mcp to the fake MCP server and every other path to a REST recorder."""
+SEARCH_PAYLOAD = {
+    "success": True,
+    "results": [
+        {"url": f"https://example.com/{i}", "title": f"T{i}", "snippet": f"s{i}", "rank": i}
+        for i in range(1, 6)
+    ],
+    "errors": [],
+}
+FETCH_PAYLOAD = {
+    "success": True,
+    "content_status": "ok",
+    "errors": [],
+    "data": {"url": "https://example.com/", "title": "Example Domain", "content_markdown": "Body"},
+}
 
-    def __init__(self, mcp: FakeMcpServer) -> None:
-        self.mcp = mcp
+
+class Router:
+    """Records every request and answers it like the REST API."""
+
+    def __init__(self) -> None:
         self.rest: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/mcp":
-            return self.mcp(request)
         self.rest.append(request)
         payload = SEARCH_PAYLOAD if request.url.path == "/search/free" else FETCH_PAYLOAD
         return httpx.Response(200, json=payload)
@@ -45,7 +56,7 @@ def router(monkeypatch: pytest.MonkeyPatch) -> Router:
     a default one. The async transport also behaves like a real connection pool:
     used from a second event loop it fails with "Event loop is closed".
     """
-    route = Router(FakeMcpServer())
+    route = Router()
 
     def handle_request(self: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
         request.read()

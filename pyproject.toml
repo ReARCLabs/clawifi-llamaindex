@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "llama-index-tools-clawifi"
-version = "0.1.0"
+version = "0.2.0"
 description = "LlamaIndex tool spec for Clawifi web search and page reading."
 readme = "README.md"
 license = "MIT"
@@ -14,7 +14,6 @@ requires-python = ">=3.11,<4.0"
 dependencies = [
     "llama-index-core>=0.13.0,<0.15",
     "clawifi>=0.4.5,<0.5",
-    "httpx>=0.27.2,<1",
 ]
 keywords = ["llama-index", "clawifi", "web-search", "agents", "tools"]
 
@@ -25,7 +24,7 @@ Repository = "https://github.com/ReARCLabs/clawifi-llamaindex"
 Issues = "https://github.com/ReARCLabs/clawifi-llamaindex/issues"
 
 [dependency-groups]
-dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.13"]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "httpx>=0.27.2,<1", "ruff>=0.13"]
 
 [tool.hatch.build.targets.sdist]
 include = ["llama_index/", "tests/", "examples/", "README.md", "LICENSE"]

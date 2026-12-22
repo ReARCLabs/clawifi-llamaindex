@@ -9,19 +9,7 @@ from llama_index.core.schema import Document
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 
 from clawifi import AsyncClawifi, Clawifi
-from llama_index.tools.clawifi._keyless import (
-    CLIENT_LOCK,
-    KEYLESS_FETCH_TOOL,
-    KEYLESS_MAX_RESULTS,
-    KEYLESS_SEARCH_TOOL,
-    AsyncKeylessClient,
-    KeylessClient,
-    fetch_arguments,
-    keyless_note,
-    missing_client_error,
-    resolve_key,
-    search_arguments,
-)
+from llama_index.tools.clawifi._auth import CLIENT_LOCK, no_key_error, resolve_key
 
 DEFAULT_MAX_CHARS = 20_000
 DEFAULT_MAX_RESULTS = 5
@@ -30,11 +18,10 @@ DEFAULT_MAX_RESULTS = 5
 class ClawifiToolSpec(BaseToolSpec):
     """Clawifi web search and page reading.
 
-    With an API key (``api_key`` or ``CLAWIFI_API_KEY``), ``search`` calls
-    ``POST /search/free`` and ``fetch`` calls ``POST /fetch`` through the official
-    ``clawifi`` SDK. Without a key they call the keyless trial tools
-    (``search_free``, ``fetch_url``) of Clawifi's hosted MCP server: at most 3
-    search results, no time filter, 12 calls a minute and 50 a day per address.
+    ``search`` calls ``POST /search/free`` and ``fetch`` calls ``POST /fetch`` through
+    the official ``clawifi`` SDK. They need an API key (``api_key`` or
+    ``CLAWIFI_API_KEY``) or a pre-built client; without either, a call raises
+    ``ClawifiKeylessError`` before any request is sent.
     """
 
     spec_functions = [("search", "asearch"), ("fetch", "afetch")]
@@ -48,33 +35,28 @@ class ClawifiToolSpec(BaseToolSpec):
         api_base: Optional[str] = None,
         client: Optional[Clawifi] = None,
         async_client: Optional[AsyncClawifi] = None,
-        keyless_client: Optional[KeylessClient] = None,
-        async_keyless_client: Optional[AsyncKeylessClient] = None,
     ) -> None:
         self._api_key = api_key
         self._api_base = api_base
-        # None means "not set by the user": the default of 5 is used, and a keyless
-        # note never claims the user asked for more than the trial's 3 results.
+        # None means the default of 5.
         self._max_results: Optional[int] = max_results
         self.max_chars = max_chars
-        # Clients the user passed in. They alone decide REST over keyless.
+        # Clients the user passed in.
         self._client = client
         self._async_client = async_client
         # A sync client this spec built itself (lazily, on first use).
         self._sync: Optional[Clawifi] = None
-        self._keyless_client = keyless_client
-        self._async_keyless_client = async_keyless_client
 
     def __getstate__(self) -> dict:
         # Copies and pickles leave out the sync REST client the spec built itself;
-        # they build their own when needed. (Keyless clients handle this themselves.)
+        # they build their own when needed.
         state = self.__dict__.copy()
         state["_sync"] = None
         return state
 
     @property
     def max_results(self) -> int:
-        """Default result count; 5 unless set. Setting it counts as the user's request."""
+        """Default result count; 5 unless set."""
         return self._max_results if self._max_results is not None else DEFAULT_MAX_RESULTS
 
     @max_results.setter
@@ -85,17 +67,16 @@ class ClawifiToolSpec(BaseToolSpec):
     def client(self) -> Clawifi:
         """The sync REST client: the one passed in, else one built (and kept) by the spec.
 
-        Reading it never switches the spec from keyless to REST.
+        Raises ``ClawifiClientConfigError`` when there is no key to build one with.
         """
         if self._client is not None:
             return self._client
         with CLIENT_LOCK:
             if self._sync is None:
-                if self._async_client is not None and not self._has_key():
-                    raise missing_client_error("async_client", "client")
-                self._sync = Clawifi(
-                    api_key=self._key(), api_base=self._base_from(self._async_client)
-                )
+                key = self._key()
+                if key is None:
+                    raise no_key_error("client", other_given=self._async_client is not None)
+                self._sync = Clawifi(api_key=key, api_base=self._base_from(self._async_client))
             return self._sync
 
     @asynccontextmanager
@@ -109,64 +90,34 @@ class ClawifiToolSpec(BaseToolSpec):
         if self._async_client is not None:
             yield self._async_client
             return
-        if self._client is not None and not self._has_key():
-            raise missing_client_error("client", "async_client")
-        client = AsyncClawifi(api_key=self._key(), api_base=self._base_from(self._client))
+        key = self._key()
+        if key is None:
+            raise no_key_error("async_client", other_given=self._client is not None)
+        client = AsyncClawifi(api_key=key, api_base=self._base_from(self._client))
         try:
             yield client
         finally:
             await client.aclose()
 
-    @property
-    def keyless_client(self) -> KeylessClient:
-        with CLIENT_LOCK:
-            if self._keyless_client is None:
-                self._keyless_client = KeylessClient(api_base=self._api_base)
-            return self._keyless_client
-
-    @property
-    def async_keyless_client(self) -> AsyncKeylessClient:
-        with CLIENT_LOCK:
-            if self._async_keyless_client is None:
-                self._async_keyless_client = AsyncKeylessClient(api_base=self._api_base)
-            return self._async_keyless_client
-
     def close(self) -> None:
-        """Close the sync HTTP clients this spec built; the next call builds new ones."""
-        if self._keyless_client is not None:
-            self._keyless_client.close()
+        """Close the sync HTTP client this spec built; the next call builds a new one."""
         with CLIENT_LOCK:
             sync, self._sync = self._sync, None
         if sync is not None:
             sync.close()
 
     async def aclose(self) -> None:
-        """Kept for symmetry: async calls already close their own clients and sessions."""
-        if self._async_keyless_client is not None:
-            await self._async_keyless_client.aclose()
+        """Kept for symmetry: async calls already close their own clients."""
 
     def _key(self) -> Optional[str]:
         """The API key (argument, else CLAWIFI_API_KEY), or None; whitespace means none."""
         return resolve_key(self._api_key)
-
-    def _has_key(self) -> bool:
-        return self._key() is not None
 
     def _base_from(self, given: Any) -> Optional[str]:
         """API base for a client built with the key: the spec's, else the given client's."""
         if self._api_base:
             return self._api_base
         return given.config.api_base if given is not None else None
-
-    def _keyless(self) -> bool:
-        """Use the keyless trial only with no key and no pre-built REST client at all."""
-        return self._client is None and self._async_client is None and not self._has_key()
-
-    def _requested(self, max_results: Optional[int]) -> Optional[int]:
-        """The result count the user asked for: per call, or set on the spec; else None."""
-        if max_results is not None:
-            return max_results
-        return self._max_results
 
     # -- search -------------------------------------------------------------
 
@@ -177,7 +128,7 @@ class ClawifiToolSpec(BaseToolSpec):
         return body
 
     @staticmethod
-    def _search_docs(response: dict, note: Optional[str] = None) -> List[Document]:
+    def _search_docs(response: dict) -> List[Document]:
         if not response.get("success", True) and not response.get("results"):
             raise RuntimeError(f"Clawifi search failed: {response.get('errors') or []}")
         docs = []
@@ -189,21 +140,9 @@ class ClawifiToolSpec(BaseToolSpec):
                 for k in ("url", "title", "rank", "published_at")
                 if item.get(k) is not None
             }
-            if note:
-                metadata["keyless_note"] = note
             docs.append(
                 Document(text=item.get("snippet") or item.get("title") or "", metadata=metadata)
             )
-        return docs
-
-    def _keyless_docs(self, response: dict, body: dict, requested: Optional[int]) -> List[Document]:
-        limit = min(requested or KEYLESS_MAX_RESULTS, KEYLESS_MAX_RESULTS)
-        dropped = ["time_range"] if body.get("time_range") else []
-        note = keyless_note(dropped, requested)
-        docs = self._search_docs(response, note)[:limit]
-        if not docs:
-            # Keep the note even when the trial search finds nothing.
-            return [Document(text=note, metadata={"keyless_note": note, "result_count": 0})]
         return docs
 
     def search(
@@ -219,9 +158,6 @@ class ClawifiToolSpec(BaseToolSpec):
 
         """
         body = self._search_body(max_results, time_range)
-        if self._keyless():
-            response = self.keyless_client.call_tool(KEYLESS_SEARCH_TOOL, search_arguments(query))
-            return self._keyless_docs(response, body, self._requested(max_results))
         return self._search_docs(self.client.search_free(query, **body))
 
     async def asearch(
@@ -237,11 +173,6 @@ class ClawifiToolSpec(BaseToolSpec):
 
         """
         body = self._search_body(max_results, time_range)
-        if self._keyless():
-            response = await self.async_keyless_client.call_tool(
-                KEYLESS_SEARCH_TOOL, search_arguments(query)
-            )
-            return self._keyless_docs(response, body, self._requested(max_results))
         async with self._async_rest() as client:
             return self._search_docs(await client.search_free(query, **body))
 
@@ -274,12 +205,7 @@ class ClawifiToolSpec(BaseToolSpec):
             query: Optional question; when set, only the passages that answer it are returned.
 
         """
-        if self._keyless():
-            response = self.keyless_client.call_tool(
-                KEYLESS_FETCH_TOOL, fetch_arguments(url, query)
-            )
-        else:
-            response = self.client.fetch(url, **({"query": query} if query else {}))
+        response = self.client.fetch(url, **({"query": query} if query else {}))
         return self._fetch_doc(response)
 
     async def afetch(self, url: str, query: Optional[str] = None) -> List[Document]:
@@ -291,11 +217,6 @@ class ClawifiToolSpec(BaseToolSpec):
             query: Optional question; when set, only the passages that answer it are returned.
 
         """
-        if self._keyless():
-            response = await self.async_keyless_client.call_tool(
-                KEYLESS_FETCH_TOOL, fetch_arguments(url, query)
-            )
-        else:
-            async with self._async_rest() as client:
-                response = await client.fetch(url, **({"query": query} if query else {}))
+        async with self._async_rest() as client:
+            response = await client.fetch(url, **({"query": query} if query else {}))
         return self._fetch_doc(response)

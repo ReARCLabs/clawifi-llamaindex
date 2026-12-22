@@ -1,7 +1,7 @@
 """Run a LlamaIndex agent with Clawifi search and fetch.
 
 Needs: pip install llama-index-tools-clawifi llama-index-llms-anthropic
-Env: ANTHROPIC_API_KEY, and optionally CLAWIFI_API_KEY (keyless trial without it).
+Env: ANTHROPIC_API_KEY and CLAWIFI_API_KEY (free account: https://clawifi.dev/signup).
 """
 
 import asyncio
