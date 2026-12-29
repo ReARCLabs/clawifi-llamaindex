@@ -91,7 +91,7 @@ def test_close_then_fetch_works(router: Router) -> None:
     spec = ClawifiToolSpec(api_key="k")
     spec.fetch(URL)
     spec.close()
-    assert spec.fetch(URL)[0].text == "Body"
+    assert spec.fetch(URL)[0].text.endswith("Body")
     spec.close()
     asyncio.run(spec.aclose())
 
@@ -109,4 +109,4 @@ def test_specs_copy_fresh_and_after_a_call(make_copy, router: Router) -> None:  
     spec.fetch(URL)
     clone = make_copy(spec)
     assert clone._sync is None  # left out of the copy, rebuilt on demand
-    assert clone.fetch(URL)[0].text == "Body"
+    assert clone.fetch(URL)[0].text.endswith("Body")

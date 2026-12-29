@@ -15,6 +15,15 @@ dependencies = [
     "llama-index-core>=0.13.0,<0.15",
     "clawifi>=0.4.5,<0.5",
 ]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Libraries",
+]
 keywords = ["llama-index", "clawifi", "web-search", "agents", "tools"]
 
 [project.urls]

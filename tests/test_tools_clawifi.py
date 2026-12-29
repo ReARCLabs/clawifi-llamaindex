@@ -66,9 +66,9 @@ def test_search_documents() -> None:
     rec = Recorder({"/search/free": (200, SEARCH)})
     docs = spec_for(rec, max_results=4).search("mcp", time_range="month")
     assert rec.body() == {"query": "mcp", "max_results": 4, "time_range": "month"}
-    assert docs[0].text == "first"
+    assert docs[0].text == "A\nhttps://example.com/a\nfirst"
     assert docs[0].metadata == {"url": "https://example.com/a", "title": "A", "rank": 1}
-    assert docs[1].text == "B"  # falls back to the title when there is no snippet
+    assert docs[1].text == "B\nhttps://example.com/b"  # no snippet
 
 
 def test_search_failure_raises() -> None:
@@ -87,7 +87,7 @@ def test_fetch_document_and_query() -> None:
     rec = Recorder({"/fetch": (200, FETCH)})
     docs = spec_for(rec).fetch("https://example.com", query="what is it")
     assert rec.body() == {"url": "https://example.com", "query": "what is it"}
-    assert docs[0].text == "# Hi\n\nBody"
+    assert docs[0].text == "Example\nhttps://example.com\n\n# Hi\n\nBody"
     assert docs[0].metadata["title"] == "Example"
     assert docs[0].metadata["content_status"] == "ok"
 
@@ -96,7 +96,23 @@ def test_fetch_truncates() -> None:
     long = {**FETCH, "data": {**FETCH["data"], "content_markdown": "y" * 30}}
     rec = Recorder({"/fetch": (200, long)})
     docs = spec_for(rec, max_chars=5).fetch("https://example.com")
-    assert docs[0].text == "yyyyy" and docs[0].metadata["truncated"] is True
+    assert docs[0].text.endswith("\n\nyyyyy\n\n[cut to 5 of 30 characters]")
+    assert docs[0].metadata["truncated"] is True
+
+
+async def test_the_agent_sees_title_address_and_date() -> None:
+    """The text a tool call hands to the model, not the metadata, which it never gets."""
+    dated = {**SEARCH, "results": [{**SEARCH["results"][0], "published_at": "2026-11-20"}]}
+    rec = Recorder({"/search/free": (200, dated), "/fetch": (200, FETCH)})
+    tools = {t.metadata.name: t for t in spec_for(rec).to_tool_list()}
+    for out in (tools["search"].call(query="mcp"), await tools["search"].acall(query="mcp")):
+        for part in ("A", "https://example.com/a", "2026-11-20", "first"):
+            assert part in out.content
+    for out in (
+        tools["fetch"].call(url="https://example.com"),
+        await tools["fetch"].acall(url="https://example.com"),
+    ):
+        assert "Example" in out.content and "https://example.com" in out.content
 
 
 async def test_async_tools() -> None:

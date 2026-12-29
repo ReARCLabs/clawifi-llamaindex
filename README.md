@@ -2,8 +2,8 @@
 
 `ClawifiToolSpec` gives a LlamaIndex agent web search and page reading through [Clawifi](https://clawifi.dev):
 
-- `search(query, max_results=None, time_range=None)`: web search (`POST /search/free`); one `Document` per result, with the snippet as text and `url`, `title`, `rank` in metadata.
-- `fetch(url, query=None)`: read a page or PDF (`POST /fetch`) as Markdown; with `query`, only the passages that answer it.
+- `search(query, max_results=None, time_range=None)`: web search (`POST /search/free`); one `Document` per result. Its text is what the agent reads: title, URL, date when there is one, and snippet. `url`, `title`, `rank` and `published_at` are in metadata too.
+- `fetch(url, query=None)`: read a page or PDF (`POST /fetch`) as Markdown, under its title and URL; with `query`, only the passages that answer it.
 
 Both tools have async versions and wrap the official [`clawifi`](https://pypi.org/project/clawifi/) SDK.
 
@@ -14,6 +14,8 @@ Source: <https://github.com/ReARCLabs/clawifi-llamaindex>
 ```bash
 pip install llama-index-tools-clawifi
 ```
+
+The agent example below also needs `pip install llama-index-llms-anthropic` and an `ANTHROPIC_API_KEY`.
 
 ## Credentials
 
@@ -48,7 +50,7 @@ page = spec.fetch(results[0].metadata["url"], query="who maintains it?")
 print(page[0].text)
 ```
 
-Options: `max_results` (default `5`; you can also change `spec.max_results` later), `max_chars` (default `20000`; longer pages are cut and marked `truncated` in metadata), `api_base`, and pre-built `client` / `async_client`.
+Options: `max_results` (default `5`; you can also change `spec.max_results` later), `max_chars` (default `20000`; longer pages are cut, which the text says at its end and `truncated` in metadata), `api_base`, and pre-built `client` / `async_client`.
 
 ### Clients and sessions
 

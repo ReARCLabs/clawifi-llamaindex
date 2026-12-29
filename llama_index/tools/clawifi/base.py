@@ -15,6 +15,17 @@ DEFAULT_MAX_CHARS = 20_000
 DEFAULT_MAX_RESULTS = 5
 
 
+def _agent_text(item: dict, body: str) -> str:
+    """Title, address, date and body as one text.
+
+    An agent is given a Document's text and not its metadata, so what it needs to cite
+    or open the page stands here too.
+    """
+    date = item.get("published_at")
+    lines = [item.get("title"), item.get("url"), f"Published: {date}" if date else None]
+    return "\n".join([str(line) for line in lines if line] + ([body] if body else []))
+
+
 class ClawifiToolSpec(BaseToolSpec):
     """Clawifi web search and page reading.
 
@@ -141,7 +152,7 @@ class ClawifiToolSpec(BaseToolSpec):
                 if item.get(k) is not None
             }
             docs.append(
-                Document(text=item.get("snippet") or item.get("title") or "", metadata=metadata)
+                Document(text=_agent_text(metadata, item.get("snippet") or ""), metadata=metadata)
             )
         return docs
 
@@ -194,11 +205,14 @@ class ClawifiToolSpec(BaseToolSpec):
         if len(content) > self.max_chars:
             metadata["truncated"] = True
         metadata = {k: v for k, v in metadata.items() if v is not None}
-        return [Document(text=content[: self.max_chars], metadata=metadata)]
+        text = _agent_text(metadata, "\n" + content[: self.max_chars])
+        if metadata.get("truncated"):
+            text += f"\n\n[cut to {self.max_chars} of {len(content)} characters]"
+        return [Document(text=text, metadata=metadata)]
 
     def fetch(self, url: str, query: Optional[str] = None) -> List[Document]:
         """
-        Read a web page or PDF and return its main content as Markdown.
+        Read a web page or PDF and return its title, url and main content as Markdown.
 
         Args:
             url: The URL of the page or PDF to read.
@@ -210,7 +224,7 @@ class ClawifiToolSpec(BaseToolSpec):
 
     async def afetch(self, url: str, query: Optional[str] = None) -> List[Document]:
         """
-        Read a web page or PDF and return its main content as Markdown.
+        Read a web page or PDF and return its title, url and main content as Markdown.
 
         Args:
             url: The URL of the page or PDF to read.
